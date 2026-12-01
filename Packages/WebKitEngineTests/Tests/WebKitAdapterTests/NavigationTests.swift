@@ -1,6 +1,18 @@
 import XCTest
 @testable import WebKitAdapter
 
+final class LinkClickDispositionTests: XCTestCase {
+    func testMiddleButtonOpensLinkInBackgroundTab() {
+        XCTAssertEqual(WebKitTab.clickDisposition(navigationType: .linkActivated, buttonNumber: 4, modifierFlags: []),
+                       .backgroundTab)
+    }
+
+    func testPrimaryAndSecondaryButtonsDoNotOpenBackgroundTabs() {
+        XCTAssertNil(WebKitTab.clickDisposition(navigationType: .linkActivated, buttonNumber: 1, modifierFlags: []))
+        XCTAssertNil(WebKitTab.clickDisposition(navigationType: .linkActivated, buttonNumber: 2, modifierFlags: []))
+    }
+}
+
 final class NavigationTests: WebKitTabTestCase {
     override func routes() -> [String: LocalHTTPServer.Response] {
         [
