@@ -181,11 +181,18 @@ extension WebKitTab: WKNavigationDelegate {
     /// The standard macOS link-click modifier overrides, or nil for an
     /// ordinary click that should just navigate in place.
     static func clickDisposition(for navigationAction: WKNavigationAction) -> EngineWindowOpenDisposition? {
-        guard navigationAction.navigationType == .linkActivated else { return nil }
-        // AppKit button numbers: 0 left, 1 right, 2 middle; -1 when the
-        // navigation wasn't caused by a mouse event at all.
-        if navigationAction.buttonNumber == 2 { return .backgroundTab }
-        let modifiers = navigationAction.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        clickDisposition(navigationType: navigationAction.navigationType,
+                         buttonNumber: navigationAction.buttonNumber,
+                         modifierFlags: navigationAction.modifierFlags)
+    }
+
+    static func clickDisposition(navigationType: WKNavigationType, buttonNumber: Int,
+                                 modifierFlags: NSEvent.ModifierFlags) -> EngineWindowOpenDisposition? {
+        guard navigationType == .linkActivated else { return nil }
+        // WebKit reports a button mask in WKNavigationAction.buttonNumber.
+        // AppKit's middle button index is 2, so its mask is 1 << 2.
+        if buttonNumber == (1 << 2) { return .backgroundTab }
+        let modifiers = modifierFlags.intersection(.deviceIndependentFlagsMask)
         if modifiers.contains(.command) { return modifiers.contains(.shift) ? .foregroundTab : .backgroundTab }
         if modifiers.contains(.shift) { return .newWindow }
         return nil
