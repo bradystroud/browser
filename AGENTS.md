@@ -42,7 +42,7 @@ This repo's skills live in **`.agents/skills/<name>/SKILL.md`**, and `.claude/sk
 
 That location is what makes one skill work in every tool: Codex scans `.agents/skills` in each directory from the working directory up to the repo root, and Claude Code reads `.claude/skills` — which is the same files through the symlink. Add a new skill under `.agents/skills/`, never under `.claude/skills/`.
 
-- `ship` — build, install to `/Applications/Browser.app`, relaunch.
+- `install-app` — build, install to `/Applications/Browser.app`, relaunch.
 
 ## Build & run
 
