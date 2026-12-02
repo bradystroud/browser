@@ -3444,26 +3444,29 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// A window opened from an agent's window belongs to the agent as well,
     /// presented the same way (see WindowManager.openNewWindow).
     func tab(_ tab: Tab, didRequestNewWindowForURL url: String) {
-        // An agent's page keeps everything it opens in its own window: a new
-        // window would be the user's, and would take focus.
-        if agentPresentation != nil {
-            self.tab(tab, didRequestNewTabForURL: url, foreground: true)
+        if let agentPresentation {
+            let controller = WindowManager.shared.openNewWindow(
+                profile: profile, initialURL: url, isPrivate: isPrivate, activateApp: false,
+                agentPresentation: agentPresentation, initialTabEngine: tab.engine)
+            AgentPages.adoptWindow(controller, openedFrom: tab)
             return
         }
         if linkPeek.takeNewWindowRequest(url: url, from: tab) { return }
-        WindowManager.shared.openNewWindow(
-            profile: profile, initialURL: url, isPrivate: isPrivate,
-            activateApp: agentPresentation == nil, agentPresentation: agentPresentation)
+        WindowManager.shared.openNewWindow(profile: profile, initialURL: url, isPrivate: isPrivate)
     }
 
     /// An engine-created popup, already loading and linked to `tab` as its
-    /// opener. Placed exactly where a URL-only request would have put it --
-    /// except that an agent's window takes a would-be new window as its
-    /// visible tab, as with didRequestNewWindowForURL.
+    /// opener. Placed exactly where a URL-only request would have put it.
     func tab(_ tab: Tab, didOpenPopup popup: Tab, inNewWindow: Bool, foreground: Bool) {
-        if inNewWindow, agentPresentation == nil {
+        if inNewWindow, let agentPresentation {
+            let controller = WindowManager.shared.openNewWindow(
+                profile: profile, adoptingPopup: popup, isPrivate: isPrivate, agentPresentation: agentPresentation)
+            AgentPages.adoptWindow(controller, openedFrom: tab)
+            return
+        }
+        if inNewWindow {
             if linkPeek.takePopup(popup, from: tab) { return }
-            WindowManager.shared.openNewWindow(profile: profile, adoptingPopup: popup, isPrivate: isPrivate, agentPresentation: agentPresentation)
+            WindowManager.shared.openNewWindow(profile: profile, adoptingPopup: popup, isPrivate: isPrivate)
             return
         }
         let index = tabs.firstIndex(where: { $0 === tab }).map { insertionIndex(afterOpenerAt: $0) } ?? tabs.count

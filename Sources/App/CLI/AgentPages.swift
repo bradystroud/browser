@@ -483,6 +483,28 @@ enum AgentPages {
         let opener = inWindow.first { $0.tab?.isOpener(of: tab) == true }
             ?? inWindow.first { $0.tab === controller.activeTab }
             ?? first
+        let page = addPage(tab, in: controller, openedBy: opener)
+        opener.events.append("opened \(page.id) as a new tab; its commands take \(page.id), and \(opener.id) stays on this page")
+    }
+
+    /// A window a page in an agent window opened (a sized window.open, a
+    /// ⇧-click): its first tab becomes a page of its own, as a new tab does.
+    /// The window is the agent's (WindowManager.markAgentOwned) and is shown
+    /// the way the opener's is.
+    static func adoptWindow(_ controller: BrowserWindowController, openedFrom openerTab: Tab) {
+        guard let tab = controller.activeTab, !pages.values.contains(where: { $0.owns(tab) }),
+              let opener = pages.values.first(where: { $0.owns(openerTab) && !$0.isClosed })
+                ?? pages.values.first(where: { !$0.isClosed && $0.controller?.tabs.contains { $0 === openerTab } == true })
+        else { return }
+        let page = addPage(tab, in: controller, openedBy: opener)
+        controller.agentIndicator?.update(pageId: page.id)
+        controller.agentIndicator?.copyIdentity(from: opener.controller?.agentIndicator)
+        if page.isStoppedByUser { controller.agentIndicator?.setStopped(true) }
+        opener.events.append("opened \(page.id) in a new window; its commands take \(page.id), and \(opener.id) stays on this page")
+    }
+
+    /// A page for `tab`, with its opener's settings.
+    private static func addPage(_ tab: Tab, in controller: BrowserWindowController, openedBy opener: AgentPage) -> AgentPage {
         let page = AgentPage(id: "p\(nextNumber)", controller: controller, tab: tab, openedBy: opener.id)
         nextNumber += 1
         page.showsCursor = opener.showsCursor
@@ -492,7 +514,7 @@ enum AgentPages {
         page.isStoppedByUser = opener.isStoppedByUser
         pages[page.id] = page
         _ = page.automation
-        opener.events.append("opened \(page.id) as a new tab; its commands take \(page.id), and \(opener.id) stays on this page")
+        return page
     }
 
     private static func tabClosed(_ tab: Tab) {
@@ -1256,18 +1278,38 @@ enum AgentPages {
     private static func setPopups(_ page: AgentPage, _ args: [String: String], completion: @escaping Completion) {
         guard let mode = args["mode"], ["allow", "block"].contains(mode) else { return completion(.failure("popups takes allow or block")) }
         let allow = mode == "allow"
-        let inWindow = pages.values.filter { $0.controller === page.controller && !$0.isClosed }
-        for other in inWindow {
+        let group = popupGroup(of: page)
+        for other in group {
             other.allowsPopups = allow
             _ = other.automation
         }
-        let ids = inWindow.sorted { pageNumber($0) < pageNumber($1) }.map(\.id).joined(separator: ", ")
+        let ids = group.sorted { pageNumber($0) < pageNumber($1) }.map(\.id).joined(separator: ", ")
         guard page.automation?.allowsPopupsWithoutGesture == allow else {
             return completion(.failure("\(page.id)'s engine could not change this here (an extension's page shares its settings with every page of the extension)."))
         }
         completion(CLIResponse(ok: true, message: allow
             ? "\(ids) may now open tabs with no click. Each one becomes a page of its own."
             : "\(ids) may now open a tab only from a click."))
+    }
+
+    /// The pages that share `page`'s popup setting: the pages of its window,
+    /// and of every window that one opened or was opened from. On WebKit a
+    /// popup shares its opener's preferences in whichever window it shows.
+    private static func popupGroup(of page: AgentPage) -> [AgentPage] {
+        let open = pages.values.filter { !$0.isClosed }
+        var group = open.filter { $0 === page || $0.controller === page.controller }
+        var grew = true
+        while grew {
+            grew = false
+            for other in open where !group.contains(where: { $0 === other }) {
+                let related = group.contains { $0.controller === other.controller || $0.id == other.openedBy || $0.openedBy == other.id }
+                if related {
+                    group.append(other)
+                    grew = true
+                }
+            }
+        }
+        return group
     }
 
     /// Opens a page from `page`, as its own `window.open(url, name)`, so the
