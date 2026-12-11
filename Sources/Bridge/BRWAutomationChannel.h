@@ -57,7 +57,14 @@ class BRWAutomationChannel : public CefDevToolsMessageObserver {
 
   CefRefPtr<CefRegistration> registration_;
   int registered_browser_id_ = 0;
+  struct EarlyResult {
+    BOOL success;
+    NSString* json;
+  };
   std::map<int, Completion> pending_;
+  // Results that arrived while Execute was still inside ExecuteDevToolsMethod.
+  std::map<int, EarlyResult> early_;
+  bool executing_ = false;
   EventHandler event_handler_ = nil;
 
   IMPLEMENT_REFCOUNTING(BRWAutomationChannel);

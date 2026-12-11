@@ -62,6 +62,12 @@ public struct CLIResponse: Codable {
     /// How many elements a `page click`/`hover`/`type`/`select` target
     /// matched; the best-ranked one was used.
     public var matches: Int?
+    /// Populated by `cookies list` and both clear commands. Never carries a value.
+    public var cookies: [CLICookieInfo]?
+    /// Populated by `site-data clear`: one entry per engine.
+    public var siteData: [CLISiteDataResult]?
+    /// How many rows `cookies list` left out past its cap.
+    public var moreCount: Int?
 
     public init(
         ok: Bool,
@@ -78,7 +84,10 @@ public struct CLIResponse: Codable {
         path: String? = nil,
         frameCount: Int? = nil,
         pageEvents: [String]? = nil,
-        matches: Int? = nil
+        matches: Int? = nil,
+        cookies: [CLICookieInfo]? = nil,
+        siteData: [CLISiteDataResult]? = nil,
+        moreCount: Int? = nil
     ) {
         self.ok = ok
         self.error = error
@@ -95,10 +104,65 @@ public struct CLIResponse: Codable {
         self.frameCount = frameCount
         self.pageEvents = pageEvents
         self.matches = matches
+        self.cookies = cookies
+        self.siteData = siteData
+        self.moreCount = moreCount
     }
 
     public static func failure(_ error: String) -> CLIResponse {
         CLIResponse(ok: false, error: error)
+    }
+}
+
+/// One cookie as `cookies list` shows it: everything but the value, which
+/// never leaves the engine layer and has no field here.
+///
+/// `expires` is a `Date`, encoded ISO 8601 on both ends (the app's
+/// response encoder, the CLI's decoder and its `--json` output). nil is a
+/// session cookie.
+public struct CLICookieInfo: Codable {
+    public let engine: String
+    public let domain: String
+    public let path: String
+    public let name: String
+    public let expires: Date?
+    public let httpOnly: Bool
+    public let secure: Bool
+    public let sameSite: String?
+
+    public init(engine: String, domain: String, path: String, name: String, expires: Date?, httpOnly: Bool, secure: Bool, sameSite: String?) {
+        self.engine = engine
+        self.domain = domain
+        self.path = path
+        self.name = name
+        self.expires = expires
+        self.httpOnly = httpOnly
+        self.secure = secure
+        self.sameSite = sameSite
+    }
+}
+
+/// One kind of site data a clear command could not remove, and why.
+public struct CLISiteDataItem: Codable {
+    public let what: String
+    public let reason: String?
+
+    public init(what: String, reason: String? = nil) {
+        self.what = what
+        self.reason = reason
+    }
+}
+
+/// What a clear command removed in one engine, and what it could not.
+public struct CLISiteDataResult: Codable {
+    public let engine: String
+    public let cleared: [String]
+    public let notCleared: [CLISiteDataItem]
+
+    public init(engine: String, cleared: [String], notCleared: [CLISiteDataItem]) {
+        self.engine = engine
+        self.cleared = cleared
+        self.notCleared = notCleared
     }
 }
 

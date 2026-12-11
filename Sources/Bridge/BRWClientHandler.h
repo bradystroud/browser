@@ -331,6 +331,12 @@ class BRWClientHandler : public CefClient,
   // (e.g. it's already been closed).
   static BRWClientHandler* ForBrowser(CefRefPtr<CefBrowser> browser);
 
+  // A live browser using `profile_id`'s request context, for work that needs
+  // a DevTools session in that profile (BRWSiteData). Null when no tab of
+  // the profile is open, or none has finished creating its browser. Private
+  // windows (empty id) never match.
+  static CefRefPtr<CefBrowser> LiveBrowserForProfile(const std::string& profile_id);
+
   // Whether to offer "Look Up Image" in the context menu at all
   // (browser-5kq.2) -- a Mac-wide hardware/OS capability
   // (ImageAnalyzer.isSupported), not something that varies per browser/tab,

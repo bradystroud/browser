@@ -421,6 +421,20 @@ BRWClientHandler* BRWClientHandler::ForBrowser(CefRefPtr<CefBrowser> browser) {
   return nullptr;
 }
 
+// static
+CefRefPtr<CefBrowser> BRWClientHandler::LiveBrowserForProfile(const std::string& profile_id) {
+  if (profile_id.empty()) {
+    return nullptr;
+  }
+  for (BRWClientHandler* handler : Registry()) {
+    if (handler->profile_id_ == profile_id && handler->browser_ && !handler->closed_ &&
+        !handler->close_requested_) {
+      return handler->browser_;
+    }
+  }
+  return nullptr;
+}
+
 void BRWClientHandler::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
                                               bool isLoading,
                                               bool canGoBack,

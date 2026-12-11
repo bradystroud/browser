@@ -19,6 +19,7 @@ let package = Package(
                 // CEF-backed; needs the Obj-C++ bridge and libcef.
                 "Engine/CEFEngineAdapter.swift",
                 "Engine/CEFExtensionRuntime.swift",
+                "Engine/CEFSiteData.swift",
             ],
             linkerSettings: [.linkedFramework("WebKit"), .linkedFramework("AppKit")]
         ),

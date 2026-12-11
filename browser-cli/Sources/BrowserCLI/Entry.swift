@@ -10,8 +10,9 @@ import Foundation
 /// Deliberately, permanently has no command or field that surfaces
 /// passwords/credentials, in any form, even behind `--json` -- this isn't a
 /// gap to fill in later. Every command above (open/route-test/profiles/
-/// tabs/history/bookmarks) only ever touches routing rules, profile
-/// metadata, open-tab state, history, and bookmarks; keep it that way.
+/// tabs/history/bookmarks/cookies) only ever touches routing rules, profile
+/// metadata, open-tab state, history, bookmarks, and cookie names (never a
+/// cookie value); keep it that way.
 ///
 /// `@main` on a plain struct (not a `main.swift` top-level-code file)
 /// deliberately -- it's what lets `BrowserCLITests` `@testable import
@@ -79,6 +80,10 @@ struct BrowserCLIEntry {
             return WindowCommand.new(args: args.droppingPositionals(1))
         case "page":
             return PageCommand.run(args: args)
+        case "cookies":
+            return CookiesCommand.run(args: args)
+        case "site-data":
+            return SiteDataCommand.run(args: args)
         case "history":
             guard parsed.positionals.count >= 2, parsed.positionals[1] == "search" else {
                 FileHandle.standardError.write(Data("usage: browser history search <query> [--limit N] [--profile <name>]\n".utf8))
@@ -118,8 +123,15 @@ struct BrowserCLIEntry {
           browser tabs [--profile <name>]
           browser history search <query> [--limit N] [--profile <name>]
           browser bookmarks list [--folder <path>] [--profile <name>]
+          browser cookies list [--profile <name>] [--domain <host>]... [--limit N]
+          browser cookies clear --profile <name> --domain <host> [--domain <host>]...
+          browser site-data clear --profile <name> --domain <host> [--domain <host>]...
           browser page <subcommand> ...   (agent control; `browser page help`)
           browser --version               (the app version and the commit it was built from)
+
+        cookies and site-data show names and metadata, never a value. The clear
+        commands need Settings > Privacy > Agents turned on, and --profile.
+        They never start the app.
 
         open, window new and focus start the installed Browser.app when it is
         not running (pass --no-launch to fail instead). They never start it

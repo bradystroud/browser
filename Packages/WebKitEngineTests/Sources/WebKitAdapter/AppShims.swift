@@ -28,4 +28,13 @@ enum CEFEngine: BrowserEngine {
     static func updateContentBlocking(domains: [String], profileSettings: [String: EngineProfileBlockingSettings]) {}
     static func setThreatInterstitialBuilder(_ builder: @escaping (String, String) -> String) {}
     static func updateThreatBlocking(domains: [String], profileSettings: [String: EngineProfileThreatSettings]) {}
+    static func listCookies(profileId: String, completion: @escaping (Result<[EngineCookie], EngineSiteDataError>) -> Void) {
+        completion(.failure(.unavailable("CEF is not available in the WebKit adapter test harness")))
+    }
+    static func deleteCookies(profileId: String, scope: SiteDataScope, completion: @escaping (Result<[EngineCookie], EngineSiteDataError>) -> Void) {
+        completion(.failure(.unavailable("CEF is not available in the WebKit adapter test harness")))
+    }
+    static func clearSiteStorage(profileId: String, scope: SiteDataScope, completion: @escaping (EngineSiteDataReport) -> Void) {
+        completion(EngineSiteDataReport(engine: .cef, cleared: [], notCleared: []))
+    }
 }

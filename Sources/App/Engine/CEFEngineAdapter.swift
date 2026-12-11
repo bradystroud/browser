@@ -35,7 +35,12 @@ enum CEFEngine: BrowserEngine {
         CEFExtensionRuntime.shared.isSupported ? CEFExtensionRuntime.shared : nil
     }
 
+    /// Where the profiles' Chromium data lives, for the one question the site
+    /// data commands ask before they create a context (CEFSiteData).
+    static private(set) var profilesRootPath: String?
+
     static func initialize(profilesRootPath: String) -> Bool {
+        self.profilesRootPath = profilesRootPath
         CEFExtensionRuntime.shared.prepareBeforeEngineStart(profilesRootPath: profilesRootPath)
         // An extension switch on the app's own command line is kept only by a
         // build outside /Applications launched on its own scratch profiles

@@ -54,15 +54,32 @@ void BRWAutomationChannel::Execute(CefRefPtr<CefBrowser> browser,
   }
 
   g_next_automation_id = (g_next_automation_id + 1) % 90000000;
-  const int id = kAutomationIdBase + g_next_automation_id;
-  if (browser->GetHost()->ExecuteDevToolsMethod(id, method, params) == 0) {
+  const int suggested = kAutomationIdBase + g_next_automation_id;
+  // CEF renumbers a suggestion below its session's next id (the storage
+  // clear and responsive design mode, which pass 0, advance that counter), so
+  // the id that comes back is the one the result carries. A result can also
+  // arrive before this call returns, so any that no pending command owns yet
+  // wait in early_ until the returned id says whose it is.
+  executing_ = true;
+  const int id = browser->GetHost()->ExecuteDevToolsMethod(suggested, method, params);
+  executing_ = false;
+  std::map<int, EarlyResult> early;
+  early.swap(early_);
+  if (id == 0) {
     dispatch_async(dispatch_get_main_queue(), ^{
       block(NO, ErrorJSON(@"the engine refused the command"));
     });
     return;
   }
-  // Results arrive asynchronously on this same thread, so storing the
-  // completion after the call cannot miss one.
+  auto found = early.find(id);
+  if (found != early.end()) {
+    const BOOL success = found->second.success;
+    NSString* json = found->second.json;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      block(success, json);
+    });
+    return;
+  }
   pending_[id] = block;
 }
 
@@ -84,6 +101,9 @@ void BRWAutomationChannel::OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser,
                                                   size_t result_size) {
   auto it = pending_.find(message_id);
   if (it == pending_.end()) {
+    if (executing_) {
+      early_[message_id] = EarlyResult{success ? YES : NO, ToNSString(result, result_size)};
+    }
     return;
   }
   Completion block = it->second;
