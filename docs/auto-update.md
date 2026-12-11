@@ -61,7 +61,7 @@ and `Sources/App/Update/`.
 Only builds made by `scripts/release.sh` with a real identity. They carry
 `BRWReleaseBuild` in Info.plist and the helper in `Contents/MacOS`.
 
-- A local build (`scripts/build.sh`, the `ship` skill) has the template
+- A local build (`scripts/build.sh`, the `install-app` skill) has the template
   version from `Info.plist.in`, so it would always look out of date. It never
   checks by itself, and it never installs. Check Now still shows the newest
   release and opens its page.
