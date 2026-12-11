@@ -125,4 +125,70 @@ enum Engines {
     static func extensionsReachEveryTab(engine: EngineChoice, profileId: String) -> Bool {
         (extensions as? CombinedExtensionManager)?.extensionsReachEveryTab(engine: engine, profileId: profileId) ?? false
     }
+
+    // MARK: Site data
+
+    /// Cookies from every engine that holds some for the profile, plus the
+    /// engines that could not say. One engine's failure never hides the
+    /// other's cookies.
+    static func listCookies(profileId: String, completion: @escaping (EnginesCookieResult) -> Void) {
+        gatherCookies(completion: completion) { choice, done in
+            engine(choice).listCookies(profileId: profileId, completion: done)
+        }
+    }
+
+    /// Deletes the profile's cookies `scope` covers in every engine and
+    /// reports the ones deleted.
+    static func deleteCookies(profileId: String, scope: SiteDataScope, completion: @escaping (EnginesCookieResult) -> Void) {
+        gatherCookies(completion: completion) { choice, done in
+            engine(choice).deleteCookies(profileId: profileId, scope: scope, completion: done)
+        }
+    }
+
+    /// Clears the profile's non-cookie storage for `scope` in every engine,
+    /// one report per engine.
+    static func clearSiteStorage(profileId: String, scope: SiteDataScope, completion: @escaping ([EngineSiteDataReport]) -> Void) {
+        var reports: [EngineChoice: EngineSiteDataReport] = [:]
+        let choices = EngineChoice.allCases
+        for choice in choices {
+            engine(choice).clearSiteStorage(profileId: profileId, scope: scope) { report in
+                reports[choice] = report
+                if reports.count == choices.count {
+                    completion(choices.compactMap { reports[$0] })
+                }
+            }
+        }
+    }
+
+    private static func gatherCookies(
+        completion: @escaping (EnginesCookieResult) -> Void,
+        run: (EngineChoice, @escaping (Result<[EngineCookie], EngineSiteDataError>) -> Void) -> Void
+    ) {
+        var outcomes: [EngineChoice: Result<[EngineCookie], EngineSiteDataError>] = [:]
+        let choices = EngineChoice.allCases
+        for choice in choices {
+            run(choice) { outcome in
+                outcomes[choice] = outcome
+                guard outcomes.count == choices.count else { return }
+                var merged = EnginesCookieResult(cookies: [], failures: [])
+                for choice in choices {
+                    switch outcomes[choice] {
+                    case .success(let cookies):
+                        merged.cookies.append(contentsOf: cookies)
+                    case .failure(.unavailable(let reason)):
+                        merged.failures.append((engine: choice, reason: reason))
+                    case nil:
+                        break
+                    }
+                }
+                completion(merged)
+            }
+        }
+    }
+}
+
+/// Cookies from every engine, and the engines that could not report.
+struct EnginesCookieResult {
+    var cookies: [EngineCookie]
+    var failures: [(engine: EngineChoice, reason: String)]
 }

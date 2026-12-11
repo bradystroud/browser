@@ -4,5 +4,6 @@
 #import "../Bridge/BRWEngine.h"
 #import "../Bridge/BRWBrowser.h"
 #import "../Bridge/BRWExtensions.h"
+#import "../Bridge/BRWSiteData.h"
 #import "../Bridge/BRWContentBlocker.h"
 #import "../Bridge/BRWThreatList.h"

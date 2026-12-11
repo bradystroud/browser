@@ -773,6 +773,39 @@ struct EngineProfileThreatSettings {
     let enabled: Bool
 }
 
+/// One cookie as an engine reports it. Deliberately has no value: a cookie's
+/// value never leaves the engine layer, so nothing built on this type can
+/// print, log or send one.
+struct EngineCookie {
+    let engine: EngineChoice
+    let domain: String
+    let path: String
+    let name: String
+    /// Nil for a session cookie.
+    let expires: Date?
+    let httpOnly: Bool
+    let secure: Bool
+    /// "lax", "strict" or "none"; nil when the cookie names no policy.
+    let sameSite: String?
+}
+
+/// What clearing a profile's site storage did in one engine.
+struct EngineSiteDataReport {
+    let engine: EngineChoice
+    var cleared: [String]
+    var notCleared: [(what: String, reason: String)]
+    /// True when an attempt to clear something failed, as opposed to a known
+    /// limitation (nothing to attempt it on, or something the engine cannot
+    /// do for one site), which is only listed in `notCleared`.
+    var failed: Bool = false
+}
+
+/// An engine could not do a site-data operation at all. `reason` is written
+/// for the person running the command: no paths, no internal errors.
+enum EngineSiteDataError: Error {
+    case unavailable(String)
+}
+
 /// Process-wide engine lifecycle + tab creation. A protocol with static
 /// requirements rather than an instance type, since the underlying engine
 /// API this wraps is itself entirely static/class-level.
@@ -874,6 +907,20 @@ protocol BrowserEngine {
     /// another engine's `extensions` owns, rather than having one of its
     /// own. See `CombinedExtensionManager`.
     static var extensionRuntime: FollowerExtensionRuntime? { get }
+
+    /// Every cookie the engine holds for the profile (never a private
+    /// window's). `completion` runs on the main thread, exactly once.
+    static func listCookies(profileId: String, completion: @escaping (Result<[EngineCookie], EngineSiteDataError>) -> Void)
+
+    /// Deletes the profile's cookies `scope` covers and reports the ones it
+    /// deleted. `completion` runs on the main thread, exactly once.
+    static func deleteCookies(profileId: String, scope: SiteDataScope, completion: @escaping (Result<[EngineCookie], EngineSiteDataError>) -> Void)
+
+    /// Clears the profile's non-cookie site storage (local storage, IndexedDB,
+    /// service workers, caches, ...) for `scope`, and says what it could not
+    /// clear and why. Never touches cookies. `completion` runs on the main
+    /// thread, exactly once.
+    static func clearSiteStorage(profileId: String, scope: SiteDataScope, completion: @escaping (EngineSiteDataReport) -> Void)
 }
 
 extension BrowserEngine {

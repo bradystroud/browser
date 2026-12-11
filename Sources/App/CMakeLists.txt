@@ -23,6 +23,8 @@ set(BROWSER_BRIDGE_SRCS
   ../Bridge/BRWExtensions.h
   ../Bridge/BRWExtensions.mm
   ../Bridge/BRWExtensionsInternal.h
+  ../Bridge/BRWSiteData.h
+  ../Bridge/BRWSiteData.mm
   ../Bridge/BRWBrowser.h
   ../Bridge/BRWBrowser.mm
   ../Bridge/BRWPageMessageRouter.h
@@ -99,6 +101,8 @@ set(BROWSER_SWIFT_SRCS
   PageMessageDispatcher.swift
   Engine/BrowserEngine.swift
   Engine/CEFEngineAdapter.swift
+  Engine/CEFSiteData.swift
+  Engine/WebKitSiteData.swift
   Engine/DevToolsProtocolAutomation.swift
   Engine/MacKeyboardLayout.swift
   Engine/Engines.swift
@@ -417,6 +421,7 @@ set(BROWSER_WEBENGINE_CORE_SRCS
   ${CMAKE_SOURCE_DIR}/Packages/WebEngineCore/Sources/WebEngineCore/ContentRuleListBisector.swift
   ${CMAKE_SOURCE_DIR}/Packages/WebEngineCore/Sources/WebEngineCore/ContentRuleListBuilder.swift
   ${CMAKE_SOURCE_DIR}/Packages/WebEngineCore/Sources/WebEngineCore/ProfileDataStoreKey.swift
+  ${CMAKE_SOURCE_DIR}/Packages/WebEngineCore/Sources/WebEngineCore/SiteDataScope.swift
   ${CMAKE_SOURCE_DIR}/Packages/WebEngineCore/Sources/WebEngineCore/WebOrigin.swift
   ${CMAKE_SOURCE_DIR}/Packages/WebEngineCore/Sources/WebEngineCore/PageMessagePolicy.swift
   ${CMAKE_SOURCE_DIR}/Packages/WebEngineCore/Sources/WebEngineCore/PopupTargetPolicy.swift
