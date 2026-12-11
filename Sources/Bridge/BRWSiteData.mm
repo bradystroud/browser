@@ -362,11 +362,11 @@ class StorageClearer : public CefDevToolsMessageObserver {
 
 + (void)deleteCookiesForProfileId:(NSString *)profileId
                          matching:(BOOL (^)(NSString *))predicate
-                       completion:(void (^)(NSArray<BRWSiteCookie *> *, BOOL))completion {
+                       completion:(void (^)(NSArray<BRWSiteCookie *> *, BOOL, BOOL))completion {
   CefRefPtr<CefCookieManager> manager = CookieManagerForProfile(profileId);
   if (!manager) {
     dispatch_async(dispatch_get_main_queue(), ^{
-      completion(@[], NO);
+      completion(@[], NO, YES);
     });
     return;
   }
@@ -375,25 +375,25 @@ class StorageClearer : public CefDevToolsMessageObserver {
   // would have had to be spelled as a URL.
   CefRefPtr<CookieVisitor> visitor = new CookieVisitor(predicate, ^(NSArray<BRWSiteCookie *> *deleted, BOOL ok) {
     if (!ok || deleted.count == 0) {
-      completion(deleted, ok);
+      completion(deleted, ok, YES);
       return;
     }
     // Chromium writes deletions lazily; a quit right after would bring the
     // cookies back.
     __block BOOL finished = NO;
-    void (^finish)(void) = ^{
+    void (^finish)(BOOL) = ^(BOOL saved) {
       if (finished) {
         return;
       }
       finished = YES;
-      completion(deleted, YES);
+      completion(deleted, YES, saved);
     };
-    if (!manager->FlushStore(new FlushCallback(finish))) {
-      finish();
+    if (!manager->FlushStore(new FlushCallback(^{ finish(YES); }))) {
+      finish(NO);
       return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kOperationTimeoutSeconds * NSEC_PER_SEC),
-                   dispatch_get_main_queue(), finish);
+                   dispatch_get_main_queue(), ^{ finish(NO); });
   });
   if (!manager->VisitAllCookies(visitor)) {
     visitor->MarkFailed();

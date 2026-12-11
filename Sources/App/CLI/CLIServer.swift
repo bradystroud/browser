@@ -577,7 +577,8 @@ enum SiteDataCommands {
             return required ? .failure("--profile is required.") : .success(ProfileManager.shared.fallbackProfile)
         }
         guard let profile = ProfileManager.shared.profile(named: name) else {
-            return .failure("No profile named '\(name)'. See `browser profiles`.")
+            // Not echoed: a clear's --profile can be a pasted URL with credentials in it.
+            return .failure("No profile has that name. See `browser profiles`.")
         }
         return .success(profile)
     }
