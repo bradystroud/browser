@@ -53,6 +53,8 @@ final class CLIServer {
 
     /// The longest one `page` command may take before its client is told so.
     private static let pageCommandTimeoutSeconds = 600
+    private static let siteDataCommandTimeoutSeconds = 60
+    private static let sendTimeoutSeconds = 10
 
     private init() {}
 
@@ -144,6 +146,10 @@ final class CLIServer {
         }
         var timeout = timeval(tv_sec: Self.receiveTimeoutSeconds, tv_usec: 0)
         setsockopt(clientFD, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        // A client that stops reading must not hold a connection thread for
+        // ever once a large response is on its way.
+        var sendTimeout = timeval(tv_sec: Self.sendTimeoutSeconds, tv_usec: 0)
+        setsockopt(clientFD, SOL_SOCKET, SO_SNDTIMEO, &sendTimeout, socklen_t(MemoryLayout<timeval>.size))
         // A client that disconnects before reading its response must not
         // take the app down with SIGPIPE.
         var noSigPipe: Int32 = 1
@@ -181,6 +187,21 @@ final class CLIServer {
             }
             _ = done.wait(timeout: .now() + .seconds(Self.pageCommandTimeoutSeconds))
             Self.write(response, to: fd)
+            return
+        }
+        if ["cookies-list", "cookies-clear", "site-data-clear"].contains(request.command) {
+            let done = DispatchSemaphore(value: 0)
+            let box = SiteDataCommandBox()
+            DispatchQueue.main.async {
+                SiteDataCommands.handle(request, box: box) { result in
+                    box.complete(result)
+                    done.signal()
+                }
+            }
+            if done.wait(timeout: .now() + .seconds(Self.siteDataCommandTimeoutSeconds)) == .timedOut {
+                box.cancel()
+            }
+            Self.write(box.response ?? .failure("The command did not finish in time. A deletion already handed to an engine may still complete; run `browser cookies list --domain ...` to see what is left."), to: fd)
             return
         }
         let response = DispatchQueue.main.sync { CLIServer.handle(request) }
@@ -440,10 +461,223 @@ final class CLIServer {
     }
 
     private static func write(_ response: CLIResponse, to fd: Int32) {
-        guard var data = try? JSONEncoder().encode(response) else { return }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard var data = try? encoder.encode(response) else { return }
         data.append(0x0A)
         data.withUnsafeBytes { raw in
-            _ = Darwin.write(fd, raw.baseAddress, raw.count)
+            guard var cursor = raw.baseAddress else { return }
+            var remaining = raw.count
+            while remaining > 0 {
+                let written = Darwin.write(fd, cursor, remaining)
+                if written < 0 {
+                    if errno == EINTR { continue }
+                    return
+                }
+                if written == 0 { return }
+                cursor = cursor.advanced(by: written)
+                remaining -= written
+            }
         }
+    }
+}
+
+/// `cookies-list`, `cookies-clear` and `site-data-clear`. Runs on the main
+/// thread and answers through a completion, because the engines read and
+/// delete cookies asynchronously.
+///
+/// Nothing here can carry a cookie's value: `EngineCookie` has no such field
+/// and neither has `CLICookieInfo`, so the credential boundary holds by type.
+/// Shared by the connection thread and the main-thread work. Whichever of the
+/// timeout and the completion comes first decides the answer; a late
+/// completion is dropped, and `cancel` tells the work not to start its next step.
+final class SiteDataCommandBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var result: CLIResponse?
+    private var cancelled = false
+
+    var response: CLIResponse? { lock.withLock { result } }
+    var isCancelled: Bool { lock.withLock { cancelled } }
+
+    func complete(_ response: CLIResponse) {
+        lock.withLock { if result == nil, !cancelled { result = response } }
+    }
+
+    func cancel() { lock.withLock { cancelled = true } }
+}
+
+enum SiteDataCommands {
+    private static let defaultLimit = 2000
+    private static let maximumLimit = 10_000
+
+    private static let suffixes: PublicSuffixList? = {
+        guard let url = Bundle.main.url(forResource: "public_suffix_list", withExtension: "dat", subdirectory: "Passkeys"),
+              let text = try? String(contentsOf: url, encoding: .utf8)
+        else { return nil }
+        let list = PublicSuffixList(datText: text)
+        return list.isEmpty ? nil : list
+    }()
+
+    static func handle(_ request: CLIRequest, box: SiteDataCommandBox, completion: @escaping (CLIResponse) -> Void) {
+        let isClear = request.command != "cookies-list"
+        if isClear, !AgentControlPreference.isEnabled {
+            completion(.failure("Clearing cookies or site data is off. Turn on Settings > Privacy > Agents to let the CLI do it."))
+            return
+        }
+        let profile: Profile
+        switch resolveProfile(request.args["profile"], required: isClear) {
+        case .success(let found): profile = found
+        case .failure(let message): completion(.failure(message)); return
+        }
+        let hosts = (request.args["domains"] ?? "").split(separator: "\n").map(String.init)
+        let scope: SiteDataScope?
+        switch makeScope(hosts: hosts, required: isClear) {
+        case .success(let made): scope = made
+        case .failure(let message): completion(.failure(message)); return
+        }
+
+        switch request.command {
+        case "cookies-list":
+            list(profile: profile, scope: scope, limitArgument: request.args["limit"], completion: completion)
+        case "cookies-clear":
+            guard let scope else { return completion(.failure("--domain is required.")) }
+            guard !box.isCancelled else { return }
+            Engines.deleteCookies(profileId: profile.id, scope: scope) { result in
+                NSLog("Browser CLI: cookies-clear profile=%@ hosts=%@ deleted=%d failures=%d", profile.id, scope.hosts.joined(separator: ","), result.cookies.count, result.failures.count)
+                completion(clearResponse(profile: profile, result: result))
+            }
+        case "site-data-clear":
+            guard let scope else { return completion(.failure("--domain is required.")) }
+            guard !box.isCancelled else { return }
+            Engines.deleteCookies(profileId: profile.id, scope: scope) { cookieResult in
+                // Logged before the cancellation check: these cookies are gone
+                // whether or not the storage step still runs.
+                NSLog("Browser CLI: site-data-clear cookies profile=%@ hosts=%@ deleted=%d cookieFailures=%d", profile.id, scope.hosts.joined(separator: ","), cookieResult.cookies.count, cookieResult.failures.count)
+                guard !box.isCancelled else { return }
+                Engines.clearSiteStorage(profileId: profile.id, scope: scope) { reports in
+                    let storageFailures = reports.filter(\.failed).map { $0.engine.rawValue }.joined(separator: ",")
+                    NSLog("Browser CLI: site-data-clear storage profile=%@ hosts=%@ storageFailures=%@", profile.id, scope.hosts.joined(separator: ","), storageFailures)
+                    completion(siteDataResponse(profile: profile, cookieResult: cookieResult, reports: reports))
+                }
+            }
+        default:
+            completion(.failure("unknown command: \(request.command)"))
+        }
+    }
+
+    // MARK: Inputs
+
+    private enum Lookup<Value> {
+        case success(Value)
+        case failure(String)
+    }
+
+    private static func resolveProfile(_ name: String?, required: Bool) -> Lookup<Profile> {
+        guard let name, !name.isEmpty else {
+            return required ? .failure("--profile is required.") : .success(ProfileManager.shared.fallbackProfile)
+        }
+        guard let profile = ProfileManager.shared.profile(named: name) else {
+            return .failure("No profile named '\(name)'. See `browser profiles`.")
+        }
+        return .success(profile)
+    }
+
+    private static func makeScope(hosts: [String], required: Bool) -> Lookup<SiteDataScope?> {
+        if hosts.isEmpty { return required ? .failure("--domain is required.") : .success(nil) }
+        guard let suffixes else {
+            return .failure("The Public Suffix List is missing, so Browser cannot tell which cookies belong to a site.")
+        }
+        do {
+            return .success(try SiteDataScope(hosts: hosts, publicSuffixList: suffixes))
+        } catch SiteDataScopeError.publicSuffix(let host) {
+            return .failure("'\(host)' is a public suffix (or a single-label name other than localhost); name a site, such as example.com.")
+        } catch SiteDataScopeError.invalid {
+            return .failure("A --domain value is not a valid host name.")
+        } catch {
+            return .failure("--domain is required.")
+        }
+    }
+
+    // MARK: Responses
+
+    private static func list(profile: Profile, scope: SiteDataScope?, limitArgument: String?, completion: @escaping (CLIResponse) -> Void) {
+        var limit = defaultLimit
+        if let limitArgument, !limitArgument.isEmpty {
+            guard let parsed = Int(limitArgument), parsed > 0 else {
+                return completion(.failure("--limit must be a positive number."))
+            }
+            limit = min(parsed, maximumLimit)
+        }
+        Engines.listCookies(profileId: profile.id) { result in
+            let matching = result.cookies.filter { scope?.matchesCookieDomain($0.domain) ?? true }
+            let sorted = matching.sorted {
+                ($0.domain, $0.name, $0.engine.rawValue) < ($1.domain, $1.name, $1.engine.rawValue)
+            }
+            let shown = sorted.prefix(limit).map(info)
+            var message = "\(sorted.count) cookie(s) in profile '\(profile.name)'"
+            if !result.failures.isEmpty { message += "; " + failureText(result.failures) }
+            let allFailed = result.failures.count == EngineChoice.allCases.count
+            completion(CLIResponse(ok: !allFailed, error: allFailed ? message : nil, message: message, cookies: Array(shown), moreCount: sorted.count - shown.count))
+        }
+    }
+
+    private static func clearResponse(profile: Profile, result: EnginesCookieResult) -> CLIResponse {
+        var message = "Deleted \(result.cookies.count) cookies from profile '\(profile.name)'"
+        if !result.failures.isEmpty { message += "; " + failureText(result.failures) }
+        // Only a clear that reached no engine at all is a failure; one engine refusing is a note.
+        if result.failures.count == EngineChoice.allCases.count {
+            return CLIResponse(ok: false, error: message, message: message, cookies: result.cookies.map(info))
+        }
+        return CLIResponse(ok: true, message: message, cookies: result.cookies.map(info))
+    }
+
+    private static func siteDataResponse(profile: Profile, cookieResult: EnginesCookieResult, reports: [EngineSiteDataReport]) -> CLIResponse {
+        var results: [CLISiteDataResult] = reports.map { report in
+            var notCleared = report.notCleared.map { CLISiteDataItem(what: $0.what, reason: $0.reason) }
+            if let failure = cookieResult.failures.first(where: { $0.engine == report.engine }) {
+                notCleared.insert(CLISiteDataItem(what: "cookies", reason: failure.reason), at: 0)
+            }
+            return CLISiteDataResult(engine: report.engine.displayName, cleared: report.cleared, notCleared: notCleared)
+        }
+        // An engine that reported no storage result still gets its cookie failure shown.
+        for failure in cookieResult.failures where !reports.contains(where: { $0.engine == failure.engine }) {
+            results.append(CLISiteDataResult(
+                engine: failure.engine.displayName,
+                cleared: [],
+                notCleared: [CLISiteDataItem(what: "cookies", reason: failure.reason)]
+            ))
+        }
+        let storageEngines = reports.filter { !$0.cleared.isEmpty }.map { $0.engine.displayName }
+        let storagePart = storageEngines.isEmpty
+            ? "cleared no stored site data"
+            : "cleared stored site data in \(storageEngines.joined(separator: " and "))"
+        let notClearedCount = results.reduce(0) { $0 + $1.notCleared.count }
+        let message = "Deleted \(cookieResult.cookies.count) cookies and \(storagePart) in profile '\(profile.name)'"
+            + (notClearedCount > 0 ? "; \(notClearedCount) item(s) not cleared, listed below" : "")
+        let clearedAnything = !cookieResult.cookies.isEmpty || reports.contains { !$0.cleared.isEmpty }
+        let failed = !cookieResult.failures.isEmpty || reports.contains(where: \.failed)
+        // Nothing removed and something really failed must not read as success;
+        // siteData stays so --json shows why.
+        if !clearedAnything, failed {
+            return CLIResponse(ok: false, error: "Nothing was cleared in profile '\(profile.name)'. See siteData for why.", cookies: cookieResult.cookies.map(info), siteData: results)
+        }
+        return CLIResponse(ok: true, message: message, cookies: cookieResult.cookies.map(info), siteData: results)
+    }
+
+    private static func failureText(_ failures: [(engine: EngineChoice, reason: String)]) -> String {
+        failures.map { "\($0.engine.displayName): \($0.reason)" }.joined(separator: "; ")
+    }
+
+    private static func info(_ cookie: EngineCookie) -> CLICookieInfo {
+        CLICookieInfo(
+            engine: cookie.engine.displayName,
+            domain: cookie.domain,
+            path: cookie.path,
+            name: cookie.name,
+            expires: cookie.expires,
+            httpOnly: cookie.httpOnly,
+            secure: cookie.secure,
+            sameSite: cookie.sameSite
+        )
     }
 }

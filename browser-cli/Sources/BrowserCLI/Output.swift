@@ -38,7 +38,9 @@ public enum Output {
     }
 
     private static func printJSON<T: Encodable>(_ value: T) {
-        guard let data = try? JSONEncoder().encode(value), let string = String(data: data, encoding: .utf8) else {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(value), let string = String(data: data, encoding: .utf8) else {
             print("{\"ok\":false,\"error\":\"failed to encode output\"}")
             return
         }

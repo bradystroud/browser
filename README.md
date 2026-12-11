@@ -37,11 +37,16 @@ sudo ln -sf /Applications/Browser.app/Contents/Resources/bin/browser /usr/local/
 browser profiles
 browser open https://example.com --profile Work
 browser route-test https://github.com
+browser cookies list --profile Work --domain example.com
+browser cookies clear --profile Work --domain example.com
+browser site-data clear --profile Work --domain example.com
 ```
+
+`cookies list` shows each cookie's engine, domain, path, name, expiry and flags, never its value. The two `clear` commands need `--profile` and at least one `--domain`, and only run when Settings → Privacy → Agents is on (or the app was started with `--allow-agent-control`). `--domain` can be repeated. WebKit clears a site's data for the whole site; Chromium clears storage per origin (https and http on the default port of each named host), and does not clear session storage, its HTTP or shader cache, shared storage or interest groups, which it can only clear for a whole profile. A cookie matches a `--domain` when that host, a subdomain of it in the same site, or a parent's domain cookie would be sent there.
 
 For profile creation and agent window cleanup, see [Agent pages](docs/agent-pages.md).
 
-For live commands (`open`, `profiles`, `tabs`, `windows`, `window new`, `focus`, and `page`), the CLI uses `--socket <absolute-path>` first, then `BROWSER_CLI_SOCKET`, then its usual per-user socket discovery. The flag works before or after the command, including nested subcommands:
+For live commands (`open`, `profiles`, `tabs`, `windows`, `window new`, `focus`, `page`, `cookies`, and `site-data`), the CLI uses `--socket <absolute-path>` first, then `BROWSER_CLI_SOCKET`, then its usual per-user socket discovery. The flag works before or after the command, including nested subcommands:
 
 ```sh
 browser --socket /path/to/browser.sock profiles

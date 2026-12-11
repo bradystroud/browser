@@ -27,6 +27,13 @@ public enum SocketClientError: Error, CustomStringConvertible {
 /// way there would be reaching for Network.framework here (confirmed absent
 /// from this SDK's public NWEndpoint surface while building the app side).
 public enum SocketClient {
+    /// Cookie expiry is the only date on the wire, and it travels ISO 8601.
+    static var responseDecoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
     public static func send(_ request: CLIRequest, socketPath: String) throws -> CLIResponse {
         _ = try SocketTargetResolver.validate(socketPath)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -87,7 +94,7 @@ public enum SocketClient {
                 buffer.append(chunk[index])
             }
         }
-        guard !buffer.isEmpty, let response = try? JSONDecoder().decode(CLIResponse.self, from: Data(buffer)) else {
+        guard !buffer.isEmpty, let response = try? Self.responseDecoder.decode(CLIResponse.self, from: Data(buffer)) else {
             throw SocketClientError.malformedResponse
         }
         return response

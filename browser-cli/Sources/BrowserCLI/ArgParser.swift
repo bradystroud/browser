@@ -11,11 +11,15 @@ public struct ParsedArgs: Equatable {
     public let positionals: [String]
     public let flags: [String: String]
     public let jsonOutput: Bool
+    /// Every value a flag was given, in order. `flags` keeps only the last,
+    /// which is all most flags need; a repeatable one (`--domain`) reads here.
+    public let repeated: [String: [String]]
 
-    public init(positionals: [String], flags: [String: String], jsonOutput: Bool) {
+    public init(positionals: [String], flags: [String: String], jsonOutput: Bool, repeated: [String: [String]] = [:]) {
         self.positionals = positionals
         self.flags = flags
         self.jsonOutput = jsonOutput
+        self.repeated = repeated
     }
 }
 
@@ -41,6 +45,7 @@ public enum ArgParser {
     public static func parse(_ args: [String]) -> ParsedArgs {
         var positionals: [String] = []
         var flags: [String: String] = [:]
+        var repeated: [String: [String]] = [:]
         var json = false
         var index = 0
         while index < args.count {
@@ -55,6 +60,7 @@ public enum ArgParser {
                 let key = String(arg.dropFirst(2))
                 if index + 1 < args.count {
                     flags[key] = args[index + 1]
+                    repeated[key, default: []].append(args[index + 1])
                     index += 2
                 } else {
                     flags[key] = ""
@@ -65,7 +71,7 @@ public enum ArgParser {
                 index += 1
             }
         }
-        return ParsedArgs(positionals: positionals, flags: flags, jsonOutput: json)
+        return ParsedArgs(positionals: positionals, flags: flags, jsonOutput: json, repeated: repeated)
     }
 }
 
@@ -75,6 +81,6 @@ public extension ParsedArgs {
     }
 
     func droppingPositionals(_ count: Int) -> ParsedArgs {
-        ParsedArgs(positionals: Array(positionals.dropFirst(count)), flags: flags, jsonOutput: jsonOutput)
+        ParsedArgs(positionals: Array(positionals.dropFirst(count)), flags: flags, jsonOutput: jsonOutput, repeated: repeated)
     }
 }
