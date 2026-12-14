@@ -15,7 +15,7 @@ import BrowserCLIProtocol
 public enum PageCommand {
     static let usage = """
         browser page open [<url>] [--profile <name> | --private] [--viewport WxH | --width W --height H] [--cursor] [--headless] [--dialogs accept|dismiss]
-                          [--allow-popups] [--opener <id> [--name N]]
+                          [--allow-popups] [--opener <id> [--name N]] [--allow-insecure-host <host>]...
                           [--wait-selector S] [--wait-text T] [--wait-js EXPR] [--wait-url U] [--wait-idle] [--timeout MS] [--no-wait]
         browser page resize <id> --viewport WxH
         browser page list
@@ -56,6 +56,15 @@ public enum PageCommand {
           means both: the selector's matches whose name is (or else contains) the text. A ref is used alone.
           --role link|button|... narrows a selector or text match. The result says "(1 of N matches)" when the
           target was ambiguous.
+        Certificates: an agent page never loads past a certificate error, with one exception for local dev servers.
+          --allow-insecure-host <host> (on open, navigate, reload and popup; repeat it or give a comma-separated list)
+          lets the page, and pages it opens, load that host with a certificate that is not valid, for the rest of the
+          page's life. Only a host on this machine qualifies: localhost, *.localhost, 127.0.0.0/8, ::1, or a name that
+          resolves only to those (for example through /etc/hosts). The name is resolved again at every certificate
+          error, and one address that is not loopback refuses it. Any other host is refused, even when named. The
+          result says "loaded with a certificate exception", and --json has certificateException: true. The user's
+          own saved exceptions are never used or changed. The engine can reuse an accepted connection in the profile's
+          other tabs (on CEF, until Browser quits), so use --private to keep the exception to the agent's page.
         Passwords: type and press refuse a password field. --allow-password lets a test password in, only on a page
           served from this machine (localhost, *.localhost, 127.0.0.1, ::1); every other origin is still refused.
         Waiting: --wait-idle (on open/navigate/reload/click/type/press) and wait --idle return once no request is in
@@ -113,6 +122,10 @@ public enum PageCommand {
             for name in ["wait-selector", "wait-text", "wait-js", "wait-url", "timeout"] { copy(name) }
             bool("no-wait")
             bool("wait-idle")
+            // Repeatable; the app takes one comma-separated list.
+            if let hosts = parsed.repeated["allow-insecure-host"] {
+                args["allow-insecure-host"] = hosts.joined(separator: ",")
+            }
         }
         func takeId() -> Bool {
             guard !positionals.isEmpty else { return false }

@@ -83,4 +83,11 @@ final class ArgParserTests: XCTestCase {
         XCTAssertEqual(parsed.flags["allow-popups"], "")
         XCTAssertTrue(parsed.jsonOutput)
     }
+
+    func testAllowInsecureHostRepeats() {
+        let parsed = ArgParser.parse(["page", "open", "https://app.test:7107", "--allow-insecure-host", "app.test",
+                                      "--allow-insecure-host", "localhost", "--profile", "work"])
+        XCTAssertEqual(parsed.repeated["allow-insecure-host"], ["app.test", "localhost"])
+        XCTAssertEqual(parsed.flags["profile"], "work")
+    }
 }

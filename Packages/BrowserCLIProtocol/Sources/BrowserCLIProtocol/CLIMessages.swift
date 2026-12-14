@@ -280,6 +280,10 @@ public struct CLIPageInfo: Codable {
     /// Why that main document never arrived (DNS, refused connection, TLS),
     /// in the engine's words.
     public var loadError: String? = nil
+    /// True while the page on screen loaded past a certificate error, which
+    /// in an agent page only `--allow-insecure-host` allows (a host on this
+    /// machine). nil otherwise.
+    public var certificateException: Bool? = nil
 
     /// Page zoom factor; older apps omit it.
     public let zoomFactor: Double?
