@@ -41,6 +41,13 @@ final class AgentPage {
     /// (`--allow-popups`). The pages of one window always agree: on WebKit a
     /// popup shares its opener's preferences.
     var allowsPopups = false
+    /// Hosts this page may load past a certificate error, from
+    /// `--allow-insecure-host`, for the rest of its life. Only while a host
+    /// is this machine (AgentInsecureHostPolicy); never the user's saved
+    /// exceptions.
+    var insecureHosts: Set<String> = []
+    /// Listed hosts already reported as refused, so each is said once.
+    var refusedInsecureHosts: Set<String> = []
     var promptText: String?
     /// Files the next file chooser gets, set by `page upload`.
     var uploadFiles: [URL] = []
@@ -368,6 +375,10 @@ enum AgentPages {
                 guard response.page != nil else { return completion(response) }
                 measuredInfo(page) { measured in
                     var result = response
+                    var measured = measured
+                    // How the main document arrived is known only to the command.
+                    measured.httpStatus = response.page?.httpStatus
+                    measured.loadError = response.page?.loadError
                     result.page = measured
                     completion(result)
                 }
@@ -444,7 +455,7 @@ enum AgentPages {
     private static func info(_ page: AgentPage, viewport: CGSize? = nil) -> CLIPageInfo {
         let tab = page.tab
         let url = tab.map { $0.urlString.isEmpty ? "about:blank" : $0.urlString } ?? ""
-        return CLIPageInfo(
+        var info = CLIPageInfo(
             id: page.id,
             profileName: page.controller?.profile.name ?? "",
             isPrivate: page.controller?.isPrivate ?? false,
@@ -457,6 +468,8 @@ enum AgentPages {
             zoomFactor: tab?.zoomFactor ?? 1,
             viewportWidth: viewport.map { Double($0.width) },
             viewportHeight: viewport.map { Double($0.height) })
+        if certificateExceptionNote(page) != nil { info.certificateException = true }
+        return info
     }
 
     /// Makes every tab a page opens in an agent window a page of its own.
@@ -489,6 +502,7 @@ enum AgentPages {
         page.acceptsDialogs = opener.acceptsDialogs
         page.promptText = opener.promptText
         page.allowsPopups = opener.allowsPopups
+        page.insecureHosts = opener.insecureHosts
         page.isStoppedByUser = opener.isStoppedByUser
         pages[page.id] = page
         _ = page.automation
@@ -506,6 +520,11 @@ enum AgentPages {
     }
 
     private static func open(_ args: [String: String], completion: @escaping Completion) {
+        let insecureHosts: Set<String>
+        switch requestedInsecureHosts(args) {
+        case .success(let hosts): insecureHosts = hosts
+        case .failure(let refusal): return completion(.failure(refusal.description))
+        }
         if let openerId = args["opener"] {
             guard let opener = pages[openerId], !opener.isClosed else {
                 return completion(.failure(closedPages[openerId]?.closedExplanation ?? "No agent page \(openerId) to open from."))
@@ -559,6 +578,7 @@ enum AgentPages {
         page.showsCursor = args["cursor"] == "true"
         page.acceptsDialogs = args["dialogs"] == "accept"
         page.allowsPopups = args["allow-popups"] == "true"
+        page.insecureHosts = insecureHosts
         pages[page.id] = page
         page.automation?.prepare { _ in }
         let completion = reporting(page, completion)
@@ -633,6 +653,115 @@ enum AgentPages {
         poll()
     }
 
+    // MARK: - Certificate exceptions for local dev hosts
+
+    /// The hosts `--allow-insecure-host` names, each checked to be this
+    /// machine now. The check runs again at every certificate error, since
+    /// what a name resolves to can change.
+    private static func requestedInsecureHosts(_ args: [String: String]) -> Result<Set<String>, AgentInsecureHostPolicy.HostError> {
+        guard let value = args["allow-insecure-host"] else { return .success([]) }
+        do {
+            let hosts = try AgentInsecureHostPolicy.parseHosts(value)
+            for host in hosts.sorted() {
+                if case .refuse(let why) = AgentInsecureHostPolicy.check(host: host, resolve: LoopbackHost.resolve) {
+                    return .failure(AgentInsecureHostPolicy.HostError(insecureHostRefusal(why)))
+                }
+            }
+            return .success(hosts)
+        } catch let error as AgentInsecureHostPolicy.HostError {
+            return .failure(error)
+        } catch {
+            return .failure(AgentInsecureHostPolicy.HostError(String(describing: error)))
+        }
+    }
+
+    private static func insecureHostRefusal(_ why: String) -> String {
+        "Refused --allow-insecure-host: \(why). It works only for a host on this machine: localhost, *.localhost, "
+            + "127.0.0.0/8, ::1, or a name that resolves only to those (for example through /etc/hosts)."
+    }
+
+    /// Adds the command's `--allow-insecure-host` hosts to the page's list.
+    /// Answers the refusal when one is not this machine.
+    private static func addInsecureHosts(_ args: [String: String], to page: AgentPage) -> String? {
+        switch requestedInsecureHosts(args) {
+        case .success(let hosts):
+            page.insecureHosts.formUnion(hosts)
+            page.refusedInsecureHosts.subtract(hosts)
+            return nil
+        case .failure(let refusal):
+            return refusal.description
+        }
+    }
+
+    /// Whether `tab`'s agent page may load past a certificate error on
+    /// `host` (Tab.engineTabShouldTrustCertificate, for a window that does
+    /// not use the user's exceptions). A listed host that is no longer only
+    /// this machine is refused, and the page's next result says why.
+    static func trustsInsecureHost(_ host: String, in tab: Tab) -> Bool {
+        guard let page = pages.values.first(where: { $0.owns(tab) })
+                ?? pages.values.first(where: { $0.controller?.tabs.contains { $0 === tab } == true }),
+              !page.insecureHosts.isEmpty
+        else { return false }
+        switch AgentInsecureHostPolicy.decide(host: host, allowList: page.insecureHosts, resolve: LoopbackHost.resolve) {
+        case .notListed:
+            return false
+        case .trust:
+            return true
+        case .refuse(let why):
+            let key = LoopbackHost.normalized(host)
+            if page.refusedInsecureHosts.insert(key).inserted {
+                page.events.append("certificate error on \(key) not accepted. \(insecureHostRefusal(why))")
+            }
+            return false
+        }
+    }
+
+    /// Says so when the page on screen loaded past a certificate error.
+    /// Only an agent's `--allow-insecure-host` can do that in its window,
+    /// so only a listed host is considered.
+    ///
+    /// The engine's own flag is not enough: a tab that reuses a connection
+    /// another tab of the profile already accepted gets no certificate
+    /// challenge, so WebKit never marks it. The page's certificate is
+    /// checked here as well.
+    private static func certificateExceptionNote(_ page: AgentPage) -> String? {
+        guard let tab = page.tab, let status = tab.browser?.securityStatus(), status.isSecureConnection,
+              let host = SiteIdentity.host(forURLString: tab.urlString) else { return nil }
+        // Chromium's own error page for a refused certificate reports a
+        // certificate error too, so a failed load never counts.
+        guard page.insecureHosts.contains(LoopbackHost.normalized(host)), tab.browser?.mainDocumentLoad?.error == nil,
+              status.hasCertificateError || status.serverTrust.map({ !systemTrusts($0, host: host) }) == true
+        else { return nil }
+        return "Note: \(host) loaded with a certificate exception (--allow-insecure-host; its certificate is not valid for this host, accepted because \(host) is this machine)."
+    }
+
+    /// certificateExceptionNote, once the engine can tell. A WebKit popup
+    /// is ready for its page's script before WebKit reports how it was
+    /// secured, so a page on a listed https host is asked again for a short
+    /// time. Any other page answers at once.
+    private static func awaitCertificateExceptionNote(_ page: AgentPage, completion: @escaping (String?) -> Void) {
+        let deadline = Date().addingTimeInterval(1.5)
+        func poll() {
+            let note = certificateExceptionNote(page)
+            guard note == nil, Date() < deadline, let url = page.tab.flatMap({ URL(string: $0.urlString) }),
+                  url.scheme?.lowercased() == "https", let host = url.host,
+                  page.insecureHosts.contains(LoopbackHost.normalized(host))
+            else { return completion(note) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll)
+        }
+        poll()
+    }
+
+    /// Whether the system trusts the chain in `trust` for `host`, judged
+    /// again here with the host named, whatever policy the engine left on it.
+    private static func systemTrusts(_ trust: SecTrust, host: String) -> Bool {
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], !chain.isEmpty else { return false }
+        var check: SecTrust?
+        guard SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateSSL(true, host as CFString), &check) == errSecSuccess,
+              let check else { return false }
+        return SecTrustEvaluateWithError(check, nil)
+    }
+
     /// Agent pages and the profile's extensions never meet (see
     /// ExtensionIsolationPolicy); the tab refuses an extension page too, but
     /// silently, so the command says why first.
@@ -659,6 +788,7 @@ enum AgentPages {
 
     private static func reload(_ page: AgentPage, _ args: [String: String], completion: @escaping Completion) {
         guard let tab = page.tab else { return completion(.failure("\(page.id) has no tab")) }
+        if let refusal = addInsecureHosts(args, to: page) { return completion(.failure(refusal)) }
         let before = tab.browser?.mainDocumentLoad?.sequence
         tab.reload()
         guard args["no-wait"] != "true" else { return completion(CLIResponse(ok: true, message: "Reloading \(shown(info(page).url)).", page: info(page))) }
@@ -671,6 +801,7 @@ enum AgentPages {
     private static func navigate(_ page: AgentPage, _ args: [String: String], completion: @escaping Completion) {
         guard let url = args["url"], !url.isEmpty, let tab = page.tab else { return completion(.failure("navigate requires a url")) }
         if let refusal = extensionPageRefusal(url) { return completion(.failure(refusal)) }
+        if let refusal = addInsecureHosts(args, to: page) { return completion(.failure(refusal)) }
         let before = tab.browser?.mainDocumentLoad?.sequence
         tab.load(url: url)
         guard args["no-wait"] != "true" else { return completion(CLIResponse(ok: true, message: "Loading \(url).", page: info(page))) }
@@ -694,6 +825,13 @@ enum AgentPages {
             var response = response
             response.page?.httpStatus = load.httpStatus
             response.page?.loadError = load.error
+            if let note = certificateExceptionNote(page) {
+                if response.ok {
+                    response.message = [response.message, note].compactMap { $0 }.joined(separator: " ")
+                } else {
+                    response.error = [response.error, note].compactMap { $0 }.joined(separator: " ")
+                }
+            }
             if let problem = load.problem {
                 let note = "Warning: \(problem) for \(shown(load.url)), so this is not the page that was asked for."
                 if response.ok {
@@ -1276,6 +1414,8 @@ enum AgentPages {
     private static func popup(from page: AgentPage, _ args: [String: String], completion: @escaping Completion) {
         guard let url = args["url"], !url.isEmpty else { return completion(.failure("popup requires a url")) }
         if let refusal = extensionPageRefusal(url) { return completion(.failure(refusal)) }
+        // On the opener, so the new page starts with it (addPage).
+        if let refusal = addInsecureHosts(args, to: page) { return completion(.failure(refusal)) }
         let name = args["name"] ?? "_blank"
         let known = Set(pages.keys)
         let allowed = page.allowsPopups
@@ -1299,7 +1439,10 @@ enum AgentPages {
                             guard response.ok else {
                                 return completion(CLIResponse(ok: false, error: "Opened \(opened.id) from \(page.id), but: \(response.error ?? "the wait failed")", page: info(opened)))
                             }
-                            completion(CLIResponse(ok: true, message: "Opened \(opened.id)\(label) from \(page.id): \(shown(info(opened).url))", page: info(opened)))
+                            awaitCertificateExceptionNote(opened) { note in
+                                let message = "Opened \(opened.id)\(label) from \(page.id): \(shown(info(opened).url))"
+                                completion(CLIResponse(ok: true, message: [message, note].compactMap { $0 }.joined(separator: " "), page: info(opened)))
+                            }
                         }
                         guard args["no-wait"] != "true" else { return respond(CLIResponse(ok: true)) }
                         return wait(opened, args, defaultTimeout: defaultOpenTimeout, completion: respond)

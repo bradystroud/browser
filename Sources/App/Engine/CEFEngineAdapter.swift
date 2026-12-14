@@ -414,9 +414,14 @@ private final class CEFTab: NSObject, EngineTab, BRWBrowserDelegate {
         delegate?.engineTabDidRequestViewSource(pageURL: pageURL)
     }
 
-    /// Loads it when the user trusted this exact certificate for the host.
-    /// Otherwise reports the refusal, so the user can look at the
-    /// certificate and trust it from Site Settings.
+    /// Loads it when the user trusted this exact certificate for the host,
+    /// or an agent page named the host and it is this machine. Otherwise
+    /// reports the refusal, so the user can look at the certificate and
+    /// trust it from Site Settings.
+    ///
+    /// Chromium keeps a `true` for the whole profile context for the rest of
+    /// the session, so an agent's loopback host also loads in that profile's
+    /// other CEF tabs until the next launch (or forgetCertificateDecisions).
     func browserShouldAllowCertificateError(forURL url: String, certificateChain: [Data]) -> Bool {
         guard let parsed = URL(string: url), let host = parsed.host?.lowercased(), !host.isEmpty,
               let leaf = certificateChain.first else { return false }

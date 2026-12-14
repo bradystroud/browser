@@ -1066,8 +1066,11 @@ final class Tab: NSObject, EngineTabDelegate {
         CertificateExceptionStoreManager.store(forProfileId: profileId, isPrivate: isPrivate)
     }
 
+    /// The user's exceptions, or in an agent's window only the agent's
+    /// `--allow-insecure-host` hosts on this machine (AgentPages).
     func engineTabShouldTrustCertificate(host: String, fingerprint: String) -> Bool {
-        usesCertificateExceptions && certificateExceptions.trusts(host: host, fingerprint: fingerprint)
+        guard usesCertificateExceptions else { return AgentPages.trustsInsecureHost(host, in: self) }
+        return certificateExceptions.trusts(host: host, fingerprint: fingerprint)
     }
 
     func engineTabDidRefuseCertificate(_ failure: EngineCertificateFailure) {
