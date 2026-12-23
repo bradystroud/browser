@@ -38,6 +38,24 @@ final class CookiesCommandTests: XCTestCase {
         XCTAssertEqual(siteData.command, "site-data-clear")
     }
 
+    func testClearRequestCarriesCookieNames() throws {
+        let parsed = ArgParser.parse(["--profile", "work", "--domain", "mcas.ms", "--name", "AdallomAuth*", "--name", "Other"])
+        let request = try CookiesCommand.clearRequest(args: parsed).get()
+        XCTAssertEqual(request.args, ["profile": "work", "domains": "mcas.ms", "names": "AdallomAuth*\nOther"])
+    }
+
+    func testClearRefusesAnEverythingName() {
+        for name in ["*", "", "a b"] {
+            let parsed = ArgParser.parse(["--profile", "work", "--domain", "mcas.ms", "--name", name])
+            if case .success = CookiesCommand.clearRequest(args: parsed) { XCTFail("accepted --name '\(name)'") }
+        }
+    }
+
+    func testSiteDataClearTakesNoName() {
+        let parsed = ArgParser.parse(["--profile", "work", "--domain", "mcas.ms", "--name", "AdallomAuth*"])
+        if case .success = CookiesCommand.clear(command: "site-data-clear", args: parsed) { XCTFail("site-data clear took --name") }
+    }
+
     func testSubcommandsAreRequired() {
         XCTAssertFalse(BrowserCLIEntry.run(["cookies"]))
         XCTAssertFalse(BrowserCLIEntry.run(["cookies", "export"]))

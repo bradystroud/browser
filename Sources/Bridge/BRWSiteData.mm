@@ -96,7 +96,7 @@ BRWSiteCookie *MakeCookie(const CefCookie &cookie) {
 // alone never reports.
 class CookieVisitor : public CefCookieVisitor {
  public:
-  using Predicate = BOOL (^)(NSString *domain);
+  using Predicate = BOOL (^)(NSString *domain, NSString *name);
   using Done = void (^)(NSArray<BRWSiteCookie *> *cookies, BOOL ok);
 
   CookieVisitor(Predicate predicate, Done done)
@@ -107,7 +107,7 @@ class CookieVisitor : public CefCookieVisitor {
   bool Visit(const CefCookie &cookie, int count, int total, bool &deleteCookie) override {
     BRWSiteCookie *item = MakeCookie(cookie);
     if (predicate_) {
-      if (!predicate_(item.domain)) {
+      if (!predicate_(item.domain, item.name)) {
         return true;
       }
       deleteCookie = true;
@@ -361,7 +361,7 @@ class StorageClearer : public CefDevToolsMessageObserver {
 }
 
 + (void)deleteCookiesForProfileId:(NSString *)profileId
-                         matching:(BOOL (^)(NSString *))predicate
+                         matching:(BOOL (^)(NSString *, NSString *))predicate
                        completion:(void (^)(NSArray<BRWSiteCookie *> *, BOOL, BOOL))completion {
   CefRefPtr<CefCookieManager> manager = CookieManagerForProfile(profileId);
   if (!manager) {

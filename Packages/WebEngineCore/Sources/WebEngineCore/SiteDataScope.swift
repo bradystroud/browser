@@ -18,6 +18,10 @@ public enum SiteDataScopeError: Error, Equatable, Sendable {
 public struct SiteDataScope: Sendable {
     /// Normalised (ASCII, lowercase, no dots at the ends), de-duplicated, sorted.
     public let hosts: [String]
+    /// Cookie names a deletion is limited to; nil means every name. A name
+    /// ending in `*` matches by prefix, for a cookie its site splits into
+    /// numbered parts (`AdallomAuth00`, `AdallomAuth01`).
+    public private(set) var cookieNames: [String]?
     private let suffixes: PublicSuffixList
 
     public init(hosts: [String], publicSuffixList: PublicSuffixList) throws {
@@ -32,6 +36,31 @@ public struct SiteDataScope: Sendable {
         }
         self.hosts = normalised.sorted()
         self.suffixes = publicSuffixList
+    }
+
+    /// The same scope, matching only cookies with one of `names`. An empty
+    /// name, or a lone `*`, is refused: it would mean every cookie, which the
+    /// scope without a filter already says.
+    public func limitedToCookieNames(_ names: [String]) throws -> SiteDataScope {
+        let cleaned = names.map { $0.trimmingCharacters(in: .whitespaces) }
+        guard !cleaned.isEmpty else { throw SiteDataScopeError.empty }
+        for name in cleaned where name.isEmpty || name == "*" || name.dropLast().contains("*") {
+            throw SiteDataScopeError.invalid(name)
+        }
+        var copy = self
+        copy.cookieNames = Array(Set(cleaned)).sorted()
+        return copy
+    }
+
+    /// True when a cookie is in scope by both its domain and, with a name
+    /// filter, its name. Names compare exactly, as cookie names are case
+    /// sensitive.
+    public func matchesCookie(domain: String, name: String) -> Bool {
+        guard matchesCookieDomain(domain) else { return false }
+        guard let cookieNames else { return true }
+        return cookieNames.contains { pattern in
+            pattern.hasSuffix("*") ? name.hasPrefix(String(pattern.dropLast())) : name == pattern
+        }
     }
 
     /// True when a cookie stored for `domain` is visible to one of the scope's

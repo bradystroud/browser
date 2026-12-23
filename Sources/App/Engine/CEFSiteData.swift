@@ -21,7 +21,7 @@ extension CEFEngine {
 
     static func deleteCookies(profileId: String, scope: SiteDataScope, completion: @escaping (Result<[EngineCookie], EngineSiteDataError>) -> Void) {
         withContext(profileId, empty: { completion(.success([])) }) {
-            BRWSiteData.deleteCookies(profileId: profileId, matching: { scope.matchesCookieDomain($0) }) { deleted, ok, saved in
+            BRWSiteData.deleteCookies(profileId: profileId, matching: { scope.matchesCookie(domain: $0, name: $1) }) { deleted, ok, saved in
                 guard ok else { return completion(.failure(.unavailable(cookieFailure))) }
                 // Reported as a failure so the clear does not read as done:
                 // an unsaved deletion can come back after a restart.

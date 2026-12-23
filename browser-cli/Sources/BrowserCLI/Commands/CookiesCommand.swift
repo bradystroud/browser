@@ -7,7 +7,7 @@ import BrowserCLIProtocol
 ///
 /// These need the running app's stores, so like `tabs` they never start it.
 public enum CookiesCommand {
-    static let usage = "usage: browser cookies list [--profile <name>] [--domain <host>]... [--limit N]\n       browser cookies clear --profile <name> --domain <host> [--domain <host>]..."
+    static let usage = "usage: browser cookies list [--profile <name>] [--domain <host>]... [--limit N]\n       browser cookies clear --profile <name> --domain <host> [--domain <host>]... [--name <cookie>]..."
 
     public static func run(args: ParsedArgs) -> Bool {
         guard let sub = args.positionals.first else {
@@ -38,14 +38,25 @@ public enum CookiesCommand {
         return CLIRequest(command: "cookies-list", args: requestArgs)
     }
 
+    /// `--name` limits the clear to cookies with that name; a trailing `*`
+    /// matches by prefix (`AdallomAuth*`).
     static func clearRequest(args: ParsedArgs) -> Result<CLIRequest, SimpleError> {
-        clear(command: "cookies-clear", args: args)
+        let request = clear(command: "cookies-clear", args: args, extraFlags: ["name"])
+        guard case .success(let made) = request else { return request }
+        let names = args.repeated["name"] ?? []
+        if names.contains(where: { $0.isEmpty || $0 == "*" || $0.contains(where: { $0.isWhitespace || $0.isNewline }) }) {
+            return .failure(SimpleError("A --name must be one cookie name with no spaces; a lone * is not allowed."))
+        }
+        guard !names.isEmpty else { return .success(made) }
+        var requestArgs = made.args
+        requestArgs["names"] = names.joined(separator: "\n")
+        return .success(CLIRequest(command: made.command, args: requestArgs))
     }
 
     /// Shared with `site-data clear`: both are destructive, so both refuse to
     /// connect without a profile and at least one domain.
-    static func clear(command: String, args: ParsedArgs) -> Result<CLIRequest, SimpleError> {
-        if let problem = destructiveArgumentProblem(args) { return .failure(SimpleError(problem)) }
+    static func clear(command: String, args: ParsedArgs, extraFlags: Set<String> = []) -> Result<CLIRequest, SimpleError> {
+        if let problem = destructiveArgumentProblem(args, extraFlags: extraFlags) { return .failure(SimpleError(problem)) }
         guard let profile = args.flags["profile"], !profile.isEmpty else {
             return .failure(SimpleError("--profile is required."))
         }
@@ -61,12 +72,13 @@ public enum CookiesCommand {
     /// rather than guess. A flag value starting with `--` means the value
     /// swallowed the next flag (`--profile --profiles-root x` would drop the
     /// scratch target and reach the real app).
-    static func destructiveArgumentProblem(_ args: ParsedArgs) -> String? {
+    static func destructiveArgumentProblem(_ args: ParsedArgs, extraFlags: Set<String> = []) -> String? {
         // Neither the stray argument nor the flag is echoed: either can be a
         // pasted URL that carries credentials.
         if !args.positionals.isEmpty { return "Unexpected extra argument; a clear takes only flags." }
-        if args.flags.keys.contains(where: { !allowedClearFlags.contains($0) }) {
-            return "Unknown flag for a clear command; it takes --profile, --domain, --profiles-root, --socket and --json."
+        if args.flags.keys.contains(where: { !allowedClearFlags.contains($0) && !extraFlags.contains($0) }) {
+            let extra = extraFlags.sorted().map { "--\($0), " }.joined()
+            return "Unknown flag for a clear command; it takes --profile, --domain, \(extra)--profiles-root, --socket and --json."
         }
         for (flag, values) in args.repeated.sorted(by: { $0.key < $1.key }) where values.contains(where: { $0.hasPrefix("--") }) {
             return "The value of --\(flag) starts with '--'; a value is missing."

@@ -247,6 +247,7 @@ set(BROWSER_SWIFT_SRCS
   Import/ChromiumImportWindowController.swift
   Onboarding/OnboardingImportSource.swift
   Onboarding/OnboardingWindowController.swift
+  SiteSettings/MCASSessionReset.swift
   TabOverview/TabThumbnailCache.swift
   TabOverview/TabOverviewCellView.swift
   TabOverview/TabOverviewView.swift
