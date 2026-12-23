@@ -30,7 +30,7 @@ extension WebKitEngine {
         let store = profileStore(profileId)
         let cookieStore = store.httpCookieStore
         cookieStore.getAllCookies { cookies in
-            let matching = cookies.filter { scope.matchesCookieDomain($0.domain) }
+            let matching = cookies.filter { scope.matchesCookie(domain: $0.domain, name: $0.name) }
             guard !matching.isEmpty else {
                 return withExtendedLifetime(store) { completion(.success([])) }
             }

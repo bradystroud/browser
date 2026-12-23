@@ -8,6 +8,31 @@ final class SiteDataScopeTests: XCTestCase {
         try SiteDataScope(hosts: hosts, publicSuffixList: list)
     }
 
+    func testCookieNameFilter() throws {
+        let s = try scope("mcas.ms").limitedToCookieNames(["AdallomAuth*", "Exact"])
+        XCTAssertTrue(s.matchesCookie(domain: ".mcas.ms", name: "AdallomAuth00"))
+        XCTAssertTrue(s.matchesCookie(domain: ".mcas.ms", name: "AdallomAuth01"))
+        XCTAssertTrue(s.matchesCookie(domain: "outlook.cloud.microsoft.mcas.ms", name: "Exact"))
+        XCTAssertFalse(s.matchesCookie(domain: ".mcas.ms", name: "adallomauth00"), "cookie names are case sensitive")
+        XCTAssertFalse(s.matchesCookie(domain: ".mcas.ms", name: "ExactNot"))
+        XCTAssertFalse(s.matchesCookie(domain: ".mcas.ms", name: "MUIDB"))
+        XCTAssertFalse(s.matchesCookie(domain: ".login.microsoftonline.com", name: "AdallomAuth00"), "the domain still has to match")
+    }
+
+    func testNoNameFilterMatchesEveryName() throws {
+        let s = try scope("mcas.ms")
+        XCTAssertNil(s.cookieNames)
+        XCTAssertTrue(s.matchesCookie(domain: ".mcas.ms", name: "anything"))
+    }
+
+    func testCookieNameFilterRefusesEverything() throws {
+        let s = try scope("mcas.ms")
+        XCTAssertThrowsError(try s.limitedToCookieNames([]))
+        XCTAssertThrowsError(try s.limitedToCookieNames(["*"]))
+        XCTAssertThrowsError(try s.limitedToCookieNames([" "]))
+        XCTAssertThrowsError(try s.limitedToCookieNames(["a*b"]), "only a trailing * is a pattern")
+    }
+
     func testExactHostAndSubdomain() throws {
         let s = try scope("app.example.com")
         XCTAssertTrue(s.matchesCookieDomain("app.example.com"))

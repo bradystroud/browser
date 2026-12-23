@@ -89,6 +89,9 @@ final class MainMenuBuilder {
         }
         profilesMenu.addItem(.separator())
         profilesMenu.addItem(withTitle: "New Profile…", action: #selector(AppDelegate.newProfilePrompt(_:)), keyEquivalent: "")
+        profilesMenu.addItem(.separator())
+        // Acts on the front window's profile, whose cookies it deletes.
+        profilesMenu.addItem(withTitle: "Fix MCAS Sign-In Loop", action: #selector(BrowserWindowController.fixMCASSignInLoop(_:)), keyEquivalent: "")
     }
 
     private func topLevelItem(title: String, submenu: NSMenu) -> NSMenuItem {

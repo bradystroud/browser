@@ -40,12 +40,12 @@ typedef NS_ENUM(NSInteger, BRWSiteStorageOutcome) {
                      completion:(void (^)(NSArray<BRWSiteCookie *> *cookies, BOOL ok))completion
     NS_SWIFT_NAME(listCookies(profileId:completion:));
 
-/// Deletes each cookie whose domain `predicate` accepts, flushes the store,
+/// Deletes each cookie whose domain and name `predicate` accepts, flushes the store,
 /// and reports the cookies it deleted. `saved` is YES only when Chromium
 /// confirmed the flush: a deletion it has not written yet can come back
 /// after a crash or a quit that skips engine shutdown.
 + (void)deleteCookiesForProfileId:(NSString *)profileId
-                         matching:(BOOL (^)(NSString *domain))predicate
+                         matching:(BOOL (^)(NSString *domain, NSString *name))predicate
                        completion:(void (^)(NSArray<BRWSiteCookie *> *deleted, BOOL ok, BOOL saved))completion
     NS_SWIFT_NAME(deleteCookies(profileId:matching:completion:));
 

@@ -510,7 +510,7 @@ enum SiteDataCommands {
     private static let defaultLimit = 2000
     private static let maximumLimit = 10_000
 
-    private static let suffixes: PublicSuffixList? = {
+    static let suffixes: PublicSuffixList? = {
         guard let url = Bundle.main.url(forResource: "public_suffix_list", withExtension: "dat", subdirectory: "Passkeys"),
               let text = try? String(contentsOf: url, encoding: .utf8)
         else { return nil }
@@ -540,14 +540,23 @@ enum SiteDataCommands {
         case "cookies-list":
             list(profile: profile, scope: scope, limitArgument: request.args["limit"], completion: completion)
         case "cookies-clear":
-            guard let scope else { return completion(.failure("--domain is required.")) }
+            guard var scope else { return completion(.failure("--domain is required.")) }
+            let names = (request.args["names"] ?? "").split(separator: "\n").map(String.init)
+            if !names.isEmpty {
+                guard let limited = try? scope.limitedToCookieNames(names) else {
+                    return completion(.failure("A --name is not a cookie name; a lone * is not allowed."))
+                }
+                scope = limited
+            }
             guard !box.isCancelled else { return }
             Engines.deleteCookies(profileId: profile.id, scope: scope) { result in
-                NSLog("Browser CLI: cookies-clear profile=%@ hosts=%@ deleted=%d failures=%d", profile.id, scope.hosts.joined(separator: ","), result.cookies.count, result.failures.count)
+                NSLog("Browser CLI: cookies-clear profile=%@ hosts=%@ names=%@ deleted=%d failures=%d", profile.id, scope.hosts.joined(separator: ","), (scope.cookieNames ?? ["*"]).joined(separator: ","), result.cookies.count, result.failures.count)
                 completion(clearResponse(profile: profile, result: result))
             }
         case "site-data-clear":
             guard let scope else { return completion(.failure("--domain is required.")) }
+            // A name filter would clear storage for the whole site anyway.
+            guard request.args["names"] == nil else { return completion(.failure("site-data clear takes no --name; use cookies clear.")) }
             guard !box.isCancelled else { return }
             Engines.deleteCookies(profileId: profile.id, scope: scope) { cookieResult in
                 // Logged before the cancellation check: these cookies are gone
