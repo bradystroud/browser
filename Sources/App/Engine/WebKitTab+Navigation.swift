@@ -570,10 +570,14 @@ extension WebKitTab: WKNavigationDelegate {
         return CertificateExceptions.fingerprint(ofDER: SecCertificateCopyData(leaf) as Data)
     }
 
-    /// Accepts a server's certificate only when the user trusted that exact
-    /// certificate for that host. Everything else takes WebKit's default
-    /// handling, which refuses an untrusted certificate. A certificate the
-    /// system already trusts is accepted either way.
+    /// Accepts a server's certificate only when the delegate trusts it: the
+    /// user trusted that exact certificate for that host, or an agent page
+    /// named the host and it is this machine. Everything else takes WebKit's
+    /// default handling, which refuses an untrusted certificate.
+    ///
+    /// WebKit asks for every connection, valid certificates too. One the
+    /// system trusts also takes the default handling, so a page is never
+    /// reported as loaded past a certificate error it did not have.
     private func handleServerTrust(_ challenge: URLAuthenticationChallenge,
                                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let host = challenge.protectionSpace.host.lowercased()
@@ -584,8 +588,14 @@ extension WebKitTab: WKNavigationDelegate {
             completionHandler(.performDefaultHandling, nil)
             return
         }
-        navigationState.certificatesAcceptedByException.insert(fingerprint)
-        completionHandler(.useCredential, URLCredential(trust: trust))
+        DispatchQueue.global(qos: .userInitiated).async {
+            let systemTrusts = SecTrustEvaluateWithError(trust, nil)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !systemTrusts else { return completionHandler(.performDefaultHandling, nil) }
+                self.navigationState.certificatesAcceptedByException.insert(fingerprint)
+                completionHandler(.useCredential, URLCredential(trust: trust))
+            }
+        }
     }
 
     // MARK: - HTTP authentication
