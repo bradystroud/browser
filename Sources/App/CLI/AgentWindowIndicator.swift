@@ -93,6 +93,12 @@ final class AgentWindowIndicatorView: NSView {
         refresh()
     }
 
+    /// The tool, name and model `other` shows, for a window its agent's page opened.
+    func copyIdentity(from other: AgentWindowIndicatorView?) {
+        guard let other else { return }
+        update(agentTool: other.agentTool, name: other.agentName, model: other.agentModel)
+    }
+
     /// What the agent is doing or last did, e.g. "click e15".
     func update(activity: String) {
         self.activity = activity

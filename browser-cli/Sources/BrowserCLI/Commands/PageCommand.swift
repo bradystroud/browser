@@ -65,7 +65,8 @@ public enum PageCommand {
           is awaited. --raw prints a string result as plain text; everything else is JSON.
         Popups: a tab the page opens (window.open, a target=name or _blank link) becomes its own page, shown in `page
           list` with the page that opened it; the opener keeps its id. A click waits briefly for one; later ones are
-          reported by the opener's next command. Without --allow-popups, WebKit refuses a window.open that runs well
+          reported by the opener's next command. A sized window.open or a shift-click opens a new agent window,
+          headless if the opener's is; `page list` shows its page the same way. Without --allow-popups, WebKit refuses a window.open that runs well
           after the click (from a timer, or after an await); with it, a page may open tabs at any time. On WebKit a
           popup shares its opener's browsing-context group, so
           window.opener and named targets (target=name, window.open(url, name)) reach it; `page popup` and
