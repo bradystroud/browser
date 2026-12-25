@@ -1,9 +1,9 @@
 ---
-name: ship
-description: Build the browser and update the local /Applications/Browser.app installation. Use when Brady says "ship", "ship it", "update my install", or wants the installed app refreshed with the latest code.
+name: install-app
+description: Build the browser and update the local /Applications/Browser.app installation. Use when Brady types /install-app, or says "ship it", "update my install", or wants the installed app refreshed with the latest code.
 ---
 
-# Ship: build → install → relaunch
+# Install app: build → install → relaunch
 
 Update Brady's local installation at /Applications/Browser.app from the current working tree.
 
